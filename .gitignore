@@ -1,0 +1,13 @@
+# Raw ESRI Shapefile binaries (converted to data/roads_gis_data.geojson)
+*.shp
+*.dbf
+*.shx
+*.sbn
+*.sbx
+*.prj
+*.cpg
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.log

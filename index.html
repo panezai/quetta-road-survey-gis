@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quetta Road Survey GIS — Interactive Parcel Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div id="loading-overlay" class="loading-overlay">
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <div class="loading-title">Loading Quetta Road GIS Dataset</div>
+      <div class="loading-sub" id="loading-status">Parsing 8,155 cadastral parcels across 8 road corridors…</div>
+    </div>
+  </div>
+
+  <!-- Full-Viewport WebGL Map -->
+  <div id="map"></div>
+
+  <!-- Sidebar Toggle Button (visible when collapsed) -->
+  <button id="sidebar-open-btn" class="floating-icon-btn sidebar-open-btn hidden" title="Open Explorer Panel" aria-label="Open Explorer Panel">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+    <span>Explorer</span>
+  </button>
+
+  <!-- Left Control & Analytics Sidebar -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        </div>
+        <div>
+          <h1>Quetta Road Survey</h1>
+          <p class="subtitle">Cadastral GIS Explorer · UTM 42N → WGS84</p>
+        </div>
+      </div>
+      <button id="sidebar-close-btn" class="icon-btn" title="Collapse Panel" aria-label="Collapse Panel">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+    </div>
+
+    <!-- Search Input -->
+    <div class="search-section">
+      <div class="search-box">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="search-input" placeholder="Search Parcel ID, Unique ID, Road, Shop…" autocomplete="off" />
+        <button id="search-clear" class="search-clear hidden" title="Clear search">&times;</button>
+      </div>
+      <div id="search-results" class="search-results hidden"></div>
+    </div>
+
+    <!-- Scrollable Sidebar Body -->
+    <div class="sidebar-body">
+      <!-- KPI Summary Cards -->
+      <section class="panel-section">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Visible Parcels</span>
+            <strong class="kpi-value" id="kpi-count">—</strong>
+            <span class="kpi-sub" id="kpi-count-sub">of 8,155 total</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Total Area</span>
+            <strong class="kpi-value" id="kpi-area">—</strong>
+            <span class="kpi-sub" id="kpi-area-sub">km²</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Avg Plot Size</span>
+            <strong class="kpi-value" id="kpi-avg-area">—</strong>
+            <span class="kpi-sub" id="kpi-avg-marla">m²</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Surveyed</span>
+            <strong class="kpi-value" id="kpi-surveyed">0</strong>
+            <div class="mini-progress">
+              <div class="mini-progress-bar" id="kpi-survey-bar" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Symbology / Styling -->
+      <section class="panel-section">
+        <div class="section-title-row">
+          <h2>Symbology</h2>
+          <span class="badge-subtle" id="opacity-label">58% fill</span>
+        </div>
+        <div class="control-row">
+          <label for="color-by-select" class="field-label">Color Parcels By</label>
+          <select id="color-by-select" class="select-input">
+            <option value="Road_Name" selected>Road Corridor (8 Roads)</option>
+            <option value="District">District (East / West)</option>
+            <option value="Tehsil">Tehsil (4 Divisions)</option>
+            <option value="Shp_Area">Parcel Area (m² Gradient)</option>
+            <option value="Survey_Status">Survey Completion Status</option>
+          </select>
+        </div>
+        <div class="control-row slider-row">
+          <label for="opacity-slider" class="field-label">Fill Opacity</label>
+          <input type="range" id="opacity-slider" min="0" max="100" value="58" />
+        </div>
+      </section>
+
+      <!-- Administrative Filters -->
+      <section class="panel-section">
+        <div class="section-title-row">
+          <h2>Filters</h2>
+          <button id="reset-filters-btn" class="text-btn">Reset All</button>
+        </div>
+
+        <div class="filter-group">
+          <span class="field-label">District</span>
+          <div class="pill-group" id="district-pills"></div>
+        </div>
+
+        <div class="filter-group">
+          <span class="field-label">Tehsil</span>
+          <div class="pill-group" id="tehsil-pills"></div>
+        </div>
+
+        <div class="filter-group">
+          <span class="field-label">Parcel Size</span>
+          <div class="pill-group" id="area-pills">
+            <button class="pill active" data-area="all">All</button>
+            <button class="pill" data-area="xs">&lt; 150 m²</button>
+            <button class="pill" data-area="sm">150–500 m²</button>
+            <button class="pill" data-area="md">500–2k m²</button>
+            <button class="pill" data-area="lg">&gt; 2k m²</button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <span class="field-label">Survey Status</span>
+          <div class="pill-group" id="survey-pills">
+            <button class="pill active" data-survey="all">All</button>
+            <button class="pill" data-survey="surveyed">Surveyed</button>
+            <button class="pill" data-survey="unsurveyed">Unsurveyed</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Road Corridors Interactive Breakdown -->
+      <section class="panel-section">
+        <div class="section-title-row">
+          <h2>Road Corridors</h2>
+          <button id="select-all-roads-btn" class="text-btn">All</button>
+        </div>
+        <p class="hint-text">Click a road to toggle visibility, or use crosshair to zoom.</p>
+        <div id="road-list" class="road-list"></div>
+      </section>
+    </div>
+
+    <!-- Sidebar Footer Actions -->
+    <div class="sidebar-footer">
+      <button id="btn-export-geojson" class="btn-secondary" title="Download filtered parcels & survey edits as GeoJSON">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        GeoJSON
+      </button>
+      <button id="btn-export-csv" class="btn-secondary" title="Download filtered parcels & survey edits as CSV">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        CSV
+      </button>
+      <button id="btn-fit-filtered" class="btn-primary" title="Zoom map to currently filtered parcels">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+        Fit View
+      </button>
+    </div>
+  </aside>
+
+  <!-- Top-Right Basemap & GIS Tools -->
+  <div class="top-right-controls">
+    <div class="basemap-switcher" role="group" aria-label="Basemap switcher">
+      <button class="bm-btn active" data-basemap="satellite-hybrid" title="Esri World Imagery + Labels">Satellite</button>
+      <button class="bm-btn" data-basemap="dark" title="CartoDB Dark Matter">Dark</button>
+      <button class="bm-btn" data-basemap="light" title="CartoDB Positron Light">Light</button>
+      <button class="bm-btn" data-basemap="osm" title="OpenStreetMap Standard">Streets</button>
+    </div>
+
+    <div class="tool-strip">
+      <button id="btn-measure" class="tool-btn" title="Measure Distance (click points on map)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
+        <span>Measure</span>
+      </button>
+      <button id="btn-reset-view" class="tool-btn" title="Reset to Full Quetta Extent">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Active Measurement Banner -->
+  <div id="measure-banner" class="measure-banner hidden">
+    <div class="measure-info">
+      <span class="measure-dot"></span>
+      <span>Distance: <strong id="measure-value">0.0 m</strong> (<span id="measure-pts">0</span> pts)</span>
+    </div>
+    <div class="measure-actions">
+      <button id="measure-undo" class="text-btn">Undo</button>
+      <button id="measure-clear" class="text-btn">Clear</button>
+      <button id="measure-done" class="text-btn primary">Done</button>
+    </div>
+  </div>
+
+  <!-- Bottom Floating Legend -->
+  <div id="map-legend" class="map-legend">
+    <div class="legend-header">
+      <span id="legend-title">Road Corridors</span>
+      <button id="legend-toggle" class="icon-btn small" title="Toggle Legend">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+    </div>
+    <div id="legend-items" class="legend-items"></div>
+  </div>
+
+  <!-- Bottom Coordinates & Status Bar -->
+  <div class="coords-bar" id="coords-bar">
+    <span id="coord-wgs">WGS84: 30.175000°N, 66.976000°E</span>
+    <span class="sep">|</span>
+    <span id="coord-utm">UTM 42N: —</span>
+    <span class="sep">|</span>
+    <span id="coord-zoom">Zoom: 12.0</span>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div id="hover-tooltip" class="hover-tooltip hidden"></div>
+
+  <!-- Right-Side Parcel Inspector & Road Survey Editor Drawer -->
+  <aside id="inspector" class="inspector hidden">
+    <div class="inspector-header">
+      <div>
+        <div class="inspector-badges">
+          <span class="road-pill" id="insp-road-badge">—</span>
+          <span class="status-pill" id="insp-survey-badge">Unsurveyed</span>
+        </div>
+        <h2 id="insp-title">Parcel #—</h2>
+        <p class="inspector-sub" id="insp-sub">Unique ID: — · OBJECTID: —</p>
+      </div>
+      <button id="inspector-close" class="icon-btn" title="Close Inspector" aria-label="Close Inspector">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="inspector-quick-actions">
+      <button id="insp-zoom-btn" class="chip-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+        Zoom In
+      </button>
+      <a id="insp-gmaps-link" class="chip-btn" href="#" target="_blank" rel="noopener noreferrer">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        Google Maps
+      </a>
+      <button id="insp-copy-coords" class="chip-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Copy Coords
+      </button>
+    </div>
+
+    <div class="inspector-body">
+      <!-- GIS Parcel Attributes -->
+      <div class="insp-section">
+        <h3>GIS Parcel Attributes</h3>
+        <div class="attr-grid" id="insp-gis-grid"></div>
+      </div>
+
+      <!-- Field Survey Form (7 shapefile survey attributes) -->
+      <form id="survey-form" class="insp-section survey-form">
+        <div class="section-title-row">
+          <h3>Road Survey Attributes</h3>
+          <span class="hint-inline">Saves locally &amp; exports</span>
+        </div>
+
+        <div class="form-field">
+          <label for="f-shop-name">Shop / Property Name <code>shop_name</code></label>
+          <input type="text" id="f-shop-name" placeholder="e.g., Al-Rehman Plaza, Shell Pump…" />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="f-buld-type">Building Type <code>Buld_Type</code></label>
+            <select id="f-buld-type">
+              <option value="">— Select —</option>
+              <option value="Commercial">Commercial</option>
+              <option value="Residential">Residential</option>
+              <option value="Mixed-Use">Mixed-Use</option>
+              <option value="Institutional">Institutional</option>
+              <option value="Industrial">Industrial</option>
+              <option value="Open Plot">Open Plot</option>
+              <option value="Under Construction">Under Construction</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="f-buld-usage">Building Usage <code>Buld_Usage</code></label>
+            <select id="f-buld-usage">
+              <option value="">— Select —</option>
+              <option value="Retail / Shop">Retail / Shop</option>
+              <option value="Plaza / Market">Plaza / Market</option>
+              <option value="Residence">Residence</option>
+              <option value="Office / Bank">Office / Bank</option>
+              <option value="Hospital / Clinic">Hospital / Clinic</option>
+              <option value="School / College">School / College</option>
+              <option value="Petrol Pump / Workshop">Petrol Pump / Workshop</option>
+              <option value="Warehouse / Godown">Warehouse / Godown</option>
+              <option value="Mosque / Religious">Mosque / Religious</option>
+              <option value="Vacant">Vacant</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="f-devept-sat">Development Status <code>Devept_Sat</code></label>
+            <select id="f-devept-sat">
+              <option value="">— Select —</option>
+              <option value="Developed">Developed</option>
+              <option value="Partially Developed">Partially Developed</option>
+              <option value="Under Construction">Under Construction</option>
+              <option value="Undeveloped">Undeveloped</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="f-approval-s">Approval Status <code>Approval_s</code></label>
+            <select id="f-approval-s">
+              <option value="">— Select —</option>
+              <option value="Approved">Approved</option>
+              <option value="Unapproved">Unapproved</option>
+              <option value="Pending">Pending</option>
+              <option value="Encroachment">Encroachment</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="f-parking">Parking <code>Parking</code></label>
+            <select id="f-parking">
+              <option value="">— Select —</option>
+              <option value="Available (Off-Street)">Available (Off-Street)</option>
+              <option value="Available (Roadside)">Available (Roadside)</option>
+              <option value="None">None</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="f-rod-dist">Road Distance (m) <code>Rod_Dist</code></label>
+            <input type="text" id="f-rod-dist" placeholder="e.g., 12.5 m" />
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="button" id="btn-clear-survey" class="btn-secondary">Clear Entry</button>
+          <button type="submit" class="btn-primary">Save Survey</button>
+        </div>
+      </form>
+    </div>
+  </aside>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Scripts -->
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <!-- Pre-bundled WGS84 GeoJSON (works offline & via file:// without CORS errors) -->
+  <script src="data/roads_data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

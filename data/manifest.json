@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-15T12:23:00+05:00",
+  "crs": "EPSG:4326",
+  "sourceCrs": "EPSG:32642 (WGS_1984_UTM_Zone_42N)",
+  "featureCount": 8155,
+  "bbox": [66.945499, 30.084956, 67.005793, 30.264719],
+  "roads": [
+    "Sabzal Road",
+    "Spini Road",
+    "Sariab Road",
+    "Airport Road",
+    "Samungli Road",
+    "Link Badini Road",
+    "Zarghoon Road",
+    "Link Shahwani Road"
+  ],
+  "geojsonPath": "data/roads_gis_data.geojson"
+}
